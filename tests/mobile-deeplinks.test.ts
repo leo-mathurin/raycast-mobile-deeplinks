@@ -12,6 +12,8 @@ import {
 import { QR_CACHE_MAX_FILES, generateQrPngToPath } from "../src/qr";
 import {
   HISTORY_LIMIT,
+  HistoryDeeplink,
+  createSerializedUpdater,
   deleteFavoriteFromList,
   removeHistoryItem,
   upsertFavoriteList,
@@ -357,5 +359,81 @@ describe("History and favorites storage logic", () => {
     assert.equal(favs[0].url, "myapp://home/v2");
     favs = deleteFavoriteFromList(favs, id);
     assert.equal(favs.length, 0);
+  });
+
+  test("serializes concurrent history updates without dropping entries or restoring cleared history", async () => {
+    const delay = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    let rawStored: string | undefined = JSON.stringify([
+      { url: "myapp://old", lastUsedAt: 10, lastTarget: "iOS Simulator" },
+    ]);
+
+    const read = async (): Promise<HistoryDeeplink[]> => {
+      await delay(10);
+      return rawStored ? (JSON.parse(rawStored) as HistoryDeeplink[]) : [];
+    };
+    const write = async (next: HistoryDeeplink[]): Promise<void> => {
+      await delay(10);
+      rawStored = JSON.stringify(next);
+    };
+
+    const updateHistory = createSerializedUpdater(read, write);
+
+    // Clear history while a slow launch is still running, then persist the slow launch.
+    const slowLaunch = (async () => {
+      await delay(30);
+      return updateHistory((current) =>
+        upsertHistoryList(current, "myapp://slow", "iOS Simulator", 100),
+      );
+    })();
+    const clearDuringLaunch = updateHistory(() => []);
+
+    await Promise.all([slowLaunch, clearDuringLaunch]);
+    assert.deepEqual(
+      (await read()).map((item) => item.url),
+      ["myapp://slow"],
+    );
+
+    // Two overlapping launches finish at the same time; neither drops the other.
+    await Promise.all([
+      updateHistory((current) =>
+        upsertHistoryList(current, "myapp://first", "iOS Simulator", 200),
+      ),
+      updateHistory((current) =>
+        upsertHistoryList(current, "myapp://second", "Android", 300),
+      ),
+    ]);
+    assert.deepEqual(
+      (await read()).map((item) => item.url),
+      ["myapp://second", "myapp://first", "myapp://slow"],
+    );
+
+    // Removing one item and clearing concurrently stays serialized and ends empty.
+    await Promise.all([
+      updateHistory((current) => removeHistoryItem(current, "myapp://first")),
+      updateHistory(() => []),
+    ]);
+    assert.deepEqual(await read(), []);
+
+    // A failed write does not stall subsequent queued writes.
+    await assert.rejects(
+      () =>
+        updateHistory(
+          (current) =>
+            upsertHistoryList(current, "myapp://failed", "iOS Simulator", 400),
+          async () => {
+            throw new Error("storage failure");
+          },
+        ),
+      /storage failure/,
+    );
+    await updateHistory((current) =>
+      upsertHistoryList(current, "myapp://recovered", "iOS Simulator", 500),
+    );
+    assert.deepEqual(
+      (await read()).map((item) => item.url),
+      ["myapp://recovered"],
+    );
   });
 });
