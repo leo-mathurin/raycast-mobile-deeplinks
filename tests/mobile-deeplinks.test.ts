@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, utimes } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
@@ -9,7 +9,7 @@ import {
   parseDevicectlDevices,
   parseSimctlBootedDevices,
 } from "../src/device-parsers";
-import { generateQrPngToPath } from "../src/qr";
+import { QR_CACHE_MAX_FILES, generateQrPngToPath } from "../src/qr";
 import {
   HISTORY_LIMIT,
   deleteFavoriteFromList,
@@ -79,7 +79,7 @@ describe("POSIX shell quoting and CLI command builders", () => {
     );
   });
 
-  test("builds simctl and adb commands with single-quoted URLs", () => {
+  test("builds simctl commands with single-quoted URLs and adb commands with double-quoted URLs", () => {
     assert.equal(
       buildSimctlCommand("myapp://x?a=1&b=2"),
       "xcrun simctl openurl booted 'myapp://x?a=1&b=2'",
@@ -90,11 +90,17 @@ describe("POSIX shell quoting and CLI command builders", () => {
     );
     assert.equal(
       buildAdbCommand("myapp://x?a=1&b=2"),
-      "adb shell am start -a android.intent.action.VIEW -d 'myapp://x?a=1&b=2'",
+      `adb shell am start -a android.intent.action.VIEW -d ${shellQuote(shellQuote("myapp://x?a=1&b=2"))}`,
     );
     assert.equal(
-      buildAdbCommand("myapp://x?a=1&b=2", "emulator-5554"),
-      "adb -s 'emulator-5554' shell am start -a android.intent.action.VIEW -d 'myapp://x?a=1&b=2'",
+      buildAdbCommand("myapp://x?a=1&b=$(id)", "emulator-5554"),
+      `adb -s 'emulator-5554' shell am start -a android.intent.action.VIEW -d ${shellQuote(shellQuote("myapp://x?a=1&b=$(id)"))}`,
+    );
+    assert.equal(
+      buildAdbCommand("myapp://x?a=1&b=$(id)").includes(
+        shellQuote(shellQuote("myapp://x?a=1&b=$(id)")),
+      ),
+      true,
     );
   });
 });
@@ -127,6 +133,42 @@ describe("QR PNG generation", () => {
         220,
       );
       assert.equal(cached.filePath, result.filePath);
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("prunes oldest QR PNG files to keep cache bounded to 30 files", async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "mobile-deeplinks-qr-cache-"));
+    try {
+      const generatedPaths: string[] = [];
+      const baseTimeSec = 1_700_000_000;
+
+      for (let i = 0; i < QR_CACHE_MAX_FILES + 5; i++) {
+        const result = await generateQrPngToPath(
+          `myapp://item/${i}`,
+          tmpDir,
+          220,
+        );
+        const timestamp = new Date((baseTimeSec + i * 10) * 1000);
+        await utimes(result.filePath, timestamp, timestamp);
+        generatedPaths.push(result.filePath);
+      }
+
+      const remaining = (await readdir(tmpDir)).filter((name) =>
+        name.endsWith(".png"),
+      );
+      assert.equal(remaining.length, QR_CACHE_MAX_FILES);
+
+      const remainingSet = new Set(
+        remaining.map((name) => path.join(tmpDir, name)),
+      );
+      for (let i = 0; i < 5; i++) {
+        assert.equal(remainingSet.has(generatedPaths[i]), false);
+      }
+      for (let i = 5; i < generatedPaths.length; i++) {
+        assert.equal(remainingSet.has(generatedPaths[i]), true);
+      }
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }
