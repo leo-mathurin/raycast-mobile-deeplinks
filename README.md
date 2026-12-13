@@ -2,6 +2,21 @@
 
 Open any custom URL scheme (`myapp://...`, `exp://...`) or universal link (`https://...`) on an iOS Simulator, Android Emulator or connected device, or a physical iPhone directly from Raycast.
 
+<a title="Install Mobile Deeplinks Raycast Extension" href="https://www.raycast.com/leo_mathurin/mobile-deeplinks"><img src="https://www.raycast.com/leo_mathurin/mobile-deeplinks/install_button@2x.png" height="64" alt="Install Mobile Deeplinks Raycast Extension" style="height: 64px;"></a>
+
+Available on the [Raycast Store](https://www.raycast.com/leo_mathurin/mobile-deeplinks).
+
+## Screenshots
+
+### Open Deeplink & Live QR Code
+![Open Deeplink main view with live QR code](metadata/mobile-deeplinks-1.png)
+
+### Large QR Code & Physical iPhone Guide
+![Large QR Code and Physical iPhone Guide](metadata/mobile-deeplinks-2.png)
+
+### Save Favorite Deeplink
+![Save Favorite Deeplink form](metadata/mobile-deeplinks-3.png)
+
 ## Features
 
 - **Direct URL or clipboard detection:** Type or paste any deeplink in the search bar, pass it as a command argument, or pick up a valid deeplink automatically from your clipboard.
