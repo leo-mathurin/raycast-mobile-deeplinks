@@ -215,6 +215,41 @@ describe("Device JSON and CLI output parsers", () => {
     ]);
   });
 
+  test("keeps paired USB iPhones with idle tunnels behind connected devices", () => {
+    const phone = (
+      identifier: string,
+      state: string,
+      transportType = "wired",
+      pairingState = "paired",
+    ) => ({
+      identifier,
+      properties: {
+        hardware: { reality: "physical", deviceType: "iPhone" },
+        connection: { state, transportType, pairingState },
+      },
+    });
+    const devices = [
+      phone("16 Pro", "disconnected"),
+      phone("XR", "connected"),
+      phone("Offline", "unavailable"),
+      phone("Unpaired", "disconnected", "wired", "unpaired"),
+      phone("Wireless", "disconnected", "localNetwork"),
+    ];
+    const targets = parseDevicectlDevices(
+      JSON.stringify({ result: { devices } }),
+    );
+    assert.deepEqual(
+      targets.map(({ identifier, connectionState }) => [
+        identifier,
+        connectionState,
+      ]),
+      [
+        ["XR", "connected"],
+        ["16 Pro", "available"],
+      ],
+    );
+  });
+
   test("parses devicectl devices JSON (modern properties and legacy fields) and excludes simulators", () => {
     const json = JSON.stringify({
       result: {
